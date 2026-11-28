@@ -45,3 +45,7 @@ Each skill directory holds a `SKILL.md` (frontmatter + instructions), optionally
 ### Memory
 
 - **[agent-memory](./skills/memory/agent-memory/SKILL.md)**: 全局记忆（`~/.agents/memory/`）的维护规范：何时提议、公共还是专属、文件格式与写法要求，写完后用 `~/.agents/sync.sh` 同步到各工具。
+
+### Workflow
+
+- **[long-task-guard](./skills/workflow/long-task-guard/SKILL.md)**: 后台长任务的看守：用固定的启动器 `guard.py` 拉起命令，进度文件一段时间没有新增行（现成命令可用 `--count-output`，以它自己的输出为进展）就杀掉整个进程组、重跑一次，仍卡住就标「未验证」；写数据的步骤卡住时不杀，交给人。用于起后台命令、批处理、评测、串联多步脚本，或要写等待循环时。
