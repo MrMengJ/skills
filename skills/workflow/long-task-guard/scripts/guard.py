@@ -227,6 +227,7 @@ class Runner:
         self.cleanup_proc = None
         self.watch = ProgressWatcher(opts["progress"])
         self.last_output = 0.0  # --count-output 时，命令最近一次有输出的时刻
+        self.ever_output = False  # --count-output 时，这次尝试里命令有没有输出过
         self.pumps = []
 
     # ---- 收尾：guard 被终止或自己出错时，不留孤儿进程 ----
@@ -261,6 +262,7 @@ class Runner:
                 pass
             if data.strip():
                 self.last_output = time.monotonic()
+                self.ever_output = True
 
     def _start_pumps(self):
         self.pumps = []
@@ -284,6 +286,7 @@ class Runner:
             raise SystemExit(EXIT_USAGE)
         self.watch.rebase()
         self.last_output = 0.0
+        self.ever_output = False
         pipe = subprocess.PIPE if o["count_output"] else None
         try:
             self.proc = subprocess.Popen(
@@ -301,6 +304,7 @@ class Runner:
         log(f"第 {n} 次尝试，pid={self.proc.pid}，进度文件={o['progress']}，最长没进展时间={fmt_duration(base)}")
         last_change = time.monotonic()
         limit = base
+        warned = False
         while True:
             rc = self.proc.poll()
             if rc is not None:
@@ -309,15 +313,28 @@ class Runner:
             now = time.monotonic()
             for line in self.watch.poll():
                 last_change, limit = now, (line_budget(line) or base)
+                warned = False
             if self.last_output > last_change:
                 last_change, limit = self.last_output, base
+                warned = False
             idle = time.monotonic() - last_change
+            if not warned and idle > limit / 2:
+                warned = True
+                log(f"已 {fmt_duration(idle)} 没有新进度，超过 {fmt_duration(limit)} 会被当成卡住杀掉。{self.hint()}")
             if idle > limit:
                 return "stall", (idle, limit)
             try:
                 self.proc.wait(timeout=o["poll"])  # 命令一结束就返回，不用等满一个周期
             except subprocess.TimeoutExpired:
                 pass
+
+    def hint(self):
+        """没进展时给一句提示：守卫只看进度文件，加了 --count-output 才看命令的输出。"""
+        if not self.o["count_output"]:
+            return "守卫只认进度文件新增的行；命令若在正常跑但不写进度文件，请加 --count-output 或让它往进度文件追加。"
+        if not self.ever_output:
+            return "命令这次从没有输出过：它的输出可能被重定向进了文件，守卫看不到；改成 tee，或让它往进度文件追加。"
+        return "命令有过输出但停了。"
 
     def run_cleanup(self):
         o = self.o
@@ -354,6 +371,7 @@ class Runner:
             idle, limit = info
             tail = last_line(o["progress"]) or "（进度文件里还没有内容）"
             log(f"卡住：{fmt_duration(idle)} 没有新进度（上限 {fmt_duration(limit)}）。最后一行进度：{tail}")
+            log(self.hint())
             if o["writes_data"]:
                 log(f"命令声明了会写数据，没有杀。卡住，需要人看。pid={self.proc.pid}，进程组={self.proc.pid}")
                 return EXIT_STALL_KEPT

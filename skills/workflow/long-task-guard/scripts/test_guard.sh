@@ -163,6 +163,17 @@ start=$SECONDS; $G --progress $W/p21.log --poll 8 -- true 2>/dev/null; rc=$?
 check "21 命令秒结束：0" 0 $rc
 [ $((SECONDS-start)) -le 3 ]; check "21 --poll 8 也不拖延返回" 0 $?
 
+# 22 没进展到一半预算就提前警告；命令输出被重定向走时，卡住信息里点明
+$G --progress $W/p22.log --budget 4s --poll 0.2 --grace 1 --retries 0 --count-output -- bash -c 'sleep 5222 >/dev/null 2>&1' 2>$W/e22.log; rc=$?
+check "22 输出被吞掉：70" 70 $rc
+grep -q "没有新进度，超过" $W/e22.log; check "22 过一半预算先警告" 0 $?
+grep -q "从没有输出过" $W/e22.log; check "22 卡住信息点明输出可能被重定向" 0 $?
+pkill -f "sleep 5222"
+
+# 23 没加 --count-output 时，提示守卫只认进度文件
+$G --progress $W/p23.log --budget 2s --poll 0.2 --grace 1 --retries 0 -- sleep 5223 2>$W/e23.log
+grep -q "只认进度文件" $W/e23.log; check "23 提示守卫只认进度文件" 0 $?
+
 echo "合计：PASS ${pass}，FAIL ${fail}"
 rm -rf "$W"
 [ $fail -eq 0 ]
